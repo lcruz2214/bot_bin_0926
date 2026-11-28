@@ -49,13 +49,20 @@ class BotConfig(Base):
     is_global = Column(Boolean, default=False, nullable=False)
     is_bot_running = Column(Boolean, default=True, nullable=False)
 
-    # Parâmetros Técnicos
+    # Estratégia de Negócio e Parâmetros Técnicos
+    strategy_type = Column(String(40), default="rsi_bb_reversion")
     rsi_period = Column(Integer, default=14)
     rsi_oversold = Column(Float, default=30.0)
     rsi_overbought = Column(Float, default=70.0)
     bb_period = Column(Integer, default=20)
     bb_std = Column(Float, default=2.0)
     activation_trigger = Column(String(20), default="or")  # 'or', 'rsi', 'bb_lower', 'and'
+    ema_fast_period = Column(Integer, default=20)
+    ema_slow_period = Column(Integer, default=50)
+    ema_macro_period = Column(Integer, default=200)
+    adx_min = Column(Float, default=20.0)
+    volume_factor = Column(Float, default=1.1)
+    initial_balance_usdt = Column(Float, default=10000.0)
 
     # Mecânica Trailing Buy & Trailing Stop
     trailing_buy_delta = Column(Float, default=0.005)      # 0.5%
@@ -97,12 +104,19 @@ class BotConfig(Base):
             "is_bot_running": self.is_bot_running,
             "can_buy": self.can_buy if (hasattr(self, "can_buy") and self.can_buy is not None) else True,
             "execution_mode": self.execution_mode or "PAPER",
+            "strategy_type": getattr(self, "strategy_type", None) or "rsi_bb_reversion",
             "rsi_period": self.rsi_period,
             "rsi_oversold": self.rsi_oversold,
             "rsi_overbought": self.rsi_overbought,
             "bb_period": self.bb_period,
             "bb_std": self.bb_std,
             "activation_trigger": self.activation_trigger,
+            "ema_fast_period": getattr(self, "ema_fast_period", None) or 20,
+            "ema_slow_period": getattr(self, "ema_slow_period", None) or 50,
+            "ema_macro_period": getattr(self, "ema_macro_period", None) or 200,
+            "adx_min": getattr(self, "adx_min", None) if getattr(self, "adx_min", None) is not None else 20.0,
+            "volume_factor": getattr(self, "volume_factor", None) if getattr(self, "volume_factor", None) is not None else 1.1,
+            "initial_balance_usdt": getattr(self, "initial_balance_usdt", None) if getattr(self, "initial_balance_usdt", None) is not None else 10000.0,
             "trailing_buy_delta": self.trailing_buy_delta,
             "buy_hysteresis": self.buy_hysteresis,
             "trailing_stop_delta": self.trailing_stop_delta,

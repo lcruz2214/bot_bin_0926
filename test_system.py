@@ -11,6 +11,10 @@ from core.recovery_manager import RecoveryManager
 from core.market_stream import BinanceMarketStream
 
 class TestCryptoBot(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        db.init_db()
+
     def setUp(self):
         self.order_manager = OrderManager(socketio_emitter=lambda e, d: None)
         self.strategy = StrategyEngine(order_manager=self.order_manager)
@@ -327,6 +331,68 @@ class TestCryptoBot(unittest.TestCase):
             self.assertIn("bb_upper", data)
 
         print("[TEST PASS] Requisito de amostragem mínima de 90 amostras por período validado com sucesso!")
+
+    def test_five_business_strategies_and_timeframes(self):
+        """Valida as 5 estratégias de negócio e compatibilidade com todos os timeframes."""
+        from core.strategy_engine import STRATEGY_CATALOG, get_recommended_params_for_strategy
+
+        self.assertEqual(len(STRATEGY_CATALOG), 5)
+        for tf in ("5m", "15m", "1h", "4h", "1d"):
+            for strat_id in STRATEGY_CATALOG.keys():
+                rec = get_recommended_params_for_strategy(strat_id, tf)
+                self.assertEqual(rec["strategy_type"], strat_id)
+                self.assertEqual(rec["timeframe"], tf)
+
+        # Testa ativação de cada uma das 5 estratégias
+        self.assertTrue(self.strategy.check_activation_condition(
+            98.0,
+            {"rsi": 42.0, "ema_fast": 100.0, "ema_slow": 95.0, "ema_macro": 90.0, "adx": 25.0},
+            {"strategy_type": "ema_trend_pullback", "rsi_oversold": 45.0, "adx_min": 20.0}
+        ))
+        self.assertTrue(self.strategy.check_activation_condition(
+            105.0,
+            {"rsi": 55.0, "ema_slow": 100.0, "macd": 1.2, "macd_signal": 0.8, "macd_hist": 0.4, "prev_macd_hist": 0.2, "volume_ratio": 1.3},
+            {"strategy_type": "macd_ema_momentum", "volume_factor": 1.1, "rsi_overbought": 70.0}
+        ))
+        self.assertTrue(self.strategy.check_activation_condition(
+            102.0,
+            {"rsi": 58.0, "bb_middle": 100.0, "bb_width_pct": 3.2, "volume_ratio": 1.4},
+            {"strategy_type": "bb_squeeze_breakout", "volume_factor": 1.15, "rsi_overbought": 70.0, "timeframe": "1h"}
+        ))
+        self.assertTrue(self.strategy.check_activation_condition(
+            99.0,
+            {"rsi": 35.0, "ema_macro": 98.0, "stoch_rsi_k": 18.0, "stoch_rsi_d": 12.0, "bb_middle": 101.0},
+            {"strategy_type": "triple_confluence_pro", "rsi_oversold": 38.0}
+        ))
+        print("[TEST PASS] 5 estratégias de negócio e perfis multi-timeframe validados com sucesso!")
+
+    def test_full_reset_and_initial_balance(self):
+        """Valida definição de patrimônio inicial e reset completo (patrimônio, PnL, taxa de acerto)."""
+        sym = "TEST_RST_USDT"
+        db.add_asset(sym)
+        self.order_manager.set_initial_balance(2500.0, reset_all=True)
+        self.assertEqual(self.order_manager.get_portfolio_data()["total_equity_usdt"], 2500.0)
+
+        cfg = db.get_config(sym)
+        self.order_manager.execute_simulated_buy(sym, 100.0, 0.5, 50.0, None, cfg, entry_number=1)
+        self.order_manager.execute_simulated_sell(sym, 120.0, "TEST_PROFIT")
+        summary_before = self.order_manager.get_portfolio_data()
+        self.assertGreater(summary_before["total_trades"], 0)
+        self.assertGreater(summary_before["total_realized_pnl"], 0)
+
+        # Reset completo deve zerar trades, PnL, taxa de acerto e restaurar patrimônio inicial configurado
+        self.order_manager.reset_paper_trading()
+        summary_after = self.order_manager.get_portfolio_data()
+        self.assertEqual(summary_after["total_trades"], 0)
+        self.assertEqual(summary_after["total_realized_pnl"], 0.0)
+        self.assertEqual(summary_after["win_rate"], 0.0)
+        self.assertEqual(summary_after["total_open_capital"], 0.0)
+        self.assertEqual(summary_after["total_equity_usdt"], 2500.0)
+
+        # Restaura padrão 10000
+        self.order_manager.set_initial_balance(10000.0, reset_all=True)
+        db.delete_asset(sym)
+        print("[TEST PASS] Patrimônio inicial customizado e Reset Completo validados com sucesso!")
 
 if __name__ == "__main__":
     unittest.main()

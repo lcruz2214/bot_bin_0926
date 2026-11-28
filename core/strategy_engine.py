@@ -4,14 +4,91 @@ from database.db_handler import db
 
 logger = logging.getLogger(__name__)
 
+STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
+    "rsi_bb_reversion": {
+        "id": "rsi_bb_reversion",
+        "name": "1. Reversão à Média (RSI + Bollinger)",
+        "badge": "Clássica",
+        "description": "Compra em sobrevenda estatística (RSI baixo e/ou toque na Banda Inferior de Bollinger) com Trailing Buy no repique.",
+        "recommended_rsi_oversold": 30.0,
+        "recommended_trigger": "or",
+        "supports_timeframes": ["5m", "15m", "30m", "1h", "2h", "4h", "1d"],
+    },
+    "ema_trend_pullback": {
+        "id": "ema_trend_pullback",
+        "name": "2. Tendência Institucional (EMA 20/50/200 + ADX + Pullback)",
+        "badge": "Alta Assertividade",
+        "description": "Opera apenas a favor da tendência macro (EMA 20 > EMA 50 > EMA 200) com força direcional (ADX) e entrada no pullback até a EMA 20 + RSI.",
+        "recommended_rsi_oversold": 45.0,
+        "recommended_adx_min": 20.0,
+        "supports_timeframes": ["5m", "15m", "30m", "1h", "2h", "4h", "1d"],
+    },
+    "macd_ema_momentum": {
+        "id": "macd_ema_momentum",
+        "name": "3. Momentum Confirmado (MACD + EMA 50 + Volume)",
+        "badge": "Alta Assertividade",
+        "description": "Combina preço acima da EMA 50, cruzamento positivo do MACD com histograma crescente e confirmação de volume acima da média.",
+        "recommended_volume_factor": 1.1,
+        "supports_timeframes": ["5m", "15m", "30m", "1h", "2h", "4h", "1d"],
+    },
+    "bb_squeeze_breakout": {
+        "id": "bb_squeeze_breakout",
+        "name": "4. Rompimento de Volatilidade (BB Squeeze + Volume + RSI)",
+        "badge": "Alta Assertividade",
+        "description": "Detecta compressão nas Bandas de Bollinger (Squeeze) seguida de rompimento comprador acima da média central com volume institucional.",
+        "recommended_volume_factor": 1.15,
+        "supports_timeframes": ["5m", "15m", "30m", "1h", "2h", "4h", "1d"],
+    },
+    "triple_confluence_pro": {
+        "id": "triple_confluence_pro",
+        "name": "5. Confluência Tripla Pro (EMA 200 + RSI + Stoch RSI + BB)",
+        "badge": "Máxima Assertividade",
+        "description": "Exige 3 camadas simultâneas: filtro macro na EMA 200, virada confirmada no fundo (Stoch RSI K > D + RSI) e preço descontado abaixo da BB Média.",
+        "recommended_rsi_oversold": 38.0,
+        "supports_timeframes": ["5m", "15m", "30m", "1h", "2h", "4h", "1d"],
+    },
+}
+
+TIMEFRAME_RISK_PROFILES: Dict[str, Dict[str, float]] = {
+    "5m":  {"trailing_buy_delta": 0.004, "buy_hysteresis": 0.002, "trailing_stop_delta": 0.008, "sell_hysteresis": 0.002, "drop_threshold_pct": 0.012},
+    "15m": {"trailing_buy_delta": 0.005, "buy_hysteresis": 0.002, "trailing_stop_delta": 0.012, "sell_hysteresis": 0.003, "drop_threshold_pct": 0.015},
+    "30m": {"trailing_buy_delta": 0.006, "buy_hysteresis": 0.003, "trailing_stop_delta": 0.015, "sell_hysteresis": 0.003, "drop_threshold_pct": 0.020},
+    "1h":  {"trailing_buy_delta": 0.008, "buy_hysteresis": 0.003, "trailing_stop_delta": 0.020, "sell_hysteresis": 0.004, "drop_threshold_pct": 0.025},
+    "2h":  {"trailing_buy_delta": 0.010, "buy_hysteresis": 0.004, "trailing_stop_delta": 0.025, "sell_hysteresis": 0.005, "drop_threshold_pct": 0.030},
+    "4h":  {"trailing_buy_delta": 0.012, "buy_hysteresis": 0.005, "trailing_stop_delta": 0.035, "sell_hysteresis": 0.006, "drop_threshold_pct": 0.040},
+    "1d":  {"trailing_buy_delta": 0.018, "buy_hysteresis": 0.007, "trailing_stop_delta": 0.055, "sell_hysteresis": 0.010, "drop_threshold_pct": 0.060},
+}
+
+
+def get_recommended_params_for_strategy(strategy_type: str, timeframe: str) -> Dict[str, Any]:
+    """Retorna parâmetros recomendados adaptados à estratégia e ao timeframe escolhido."""
+    tf = (timeframe or "5m").lower().strip()
+    tf_profile = TIMEFRAME_RISK_PROFILES.get(tf, TIMEFRAME_RISK_PROFILES["5m"])
+    strat = STRATEGY_CATALOG.get(strategy_type, STRATEGY_CATALOG["rsi_bb_reversion"])
+
+    params: Dict[str, Any] = {
+        "strategy_type": strat["id"],
+        "timeframe": tf,
+        "rsi_period": 14,
+        "rsi_oversold": strat.get("recommended_rsi_oversold", 30.0),
+        "rsi_overbought": 70.0,
+        "bb_period": 20,
+        "bb_std": 2.0,
+        "activation_trigger": strat.get("recommended_trigger", "or"),
+        "ema_fast_period": 20,
+        "ema_slow_period": 50,
+        "ema_macro_period": 200,
+        "adx_min": strat.get("recommended_adx_min", 20.0),
+        "volume_factor": strat.get("recommended_volume_factor", 1.1),
+        **tf_profile,
+    }
+    return params
+
+
 class StrategyEngine:
     """
     Motor da Estratégia Quantitativa (RF-RISCO, RF-ESTADO, RF-TRAIL, RF-EXPLAIN)
-    Implementa:
-    1. Trailing Buy com sobrevenda (RSI e/ou BB Inferior), histerese e persistência de estado (RF-TRAIL-001);
-    2. Aumento Progressivo de Exposição / Escalonamento de Entrada com limites estritos (RF-RISCO-001 a 008);
-    3. Trailing Stop com rastreamento contínuo, avanço de máximas e trava estrita de descida (RF-TRAIL-002/003);
-    4. Modo Explicar (RF-EXPLAIN-001 a 004) para diagnóstico em linguagem humana.
+    Suporta 5 estratégias de negócio multi-timeframe com Trailing Buy, Trailing Stop e Modo Explicar.
     """
 
     def __init__(self, order_manager):
@@ -22,20 +99,75 @@ class StrategyEngine:
 
     def check_activation_condition(self, price: float, indicators: Dict[str, Optional[float]], config: Dict[str, Any]) -> bool:
         """
-        Verifica se a condição de ativação configurada foi atendida:
-        - 'or' (padrão): Preço <= BB Inferior OU RSI <= Sobrevenda
-        - 'rsi': Apenas RSI <= Sobrevenda
-        - 'bb_lower': Apenas Preço <= BB Inferior
-        - 'and': Preço <= BB Inferior E RSI <= Sobrevenda simultaneamente
+        Verifica se a condição de ativação da estratégia configurada foi atendida:
+        1. 'rsi_bb_reversion': Reversão à Média (RSI / BB Inferior)
+        2. 'ema_trend_pullback': Tendência Institucional (EMA 20/50/200 + ADX + Pullback RSI)
+        3. 'macd_ema_momentum': Momentum Confirmado (MACD + EMA 50 + Volume)
+        4. 'bb_squeeze_breakout': Rompimento de Volatilidade (BB Squeeze + Volume + RSI)
+        5. 'triple_confluence_pro': Confluência Tripla Pro (EMA 200 + RSI + Stoch RSI + BB)
         """
-        rsi = indicators.get("rsi")
-        bb_lower = indicators.get("bb_lower")
-        trigger_mode = config.get("activation_trigger", "or")
-        rsi_oversold = config.get("rsi_oversold", 30.0)
-
         if price is None:
             return False
 
+        strategy_type = config.get("strategy_type", "rsi_bb_reversion")
+        rsi = indicators.get("rsi")
+        bb_lower = indicators.get("bb_lower")
+        bb_middle = indicators.get("bb_middle")
+        bb_width_pct = indicators.get("bb_width_pct")
+        ema_fast = indicators.get("ema_fast")
+        ema_slow = indicators.get("ema_slow")
+        ema_macro = indicators.get("ema_macro")
+        macd = indicators.get("macd")
+        macd_signal = indicators.get("macd_signal")
+        macd_hist = indicators.get("macd_hist")
+        prev_macd_hist = indicators.get("prev_macd_hist")
+        adx = indicators.get("adx")
+        stoch_k = indicators.get("stoch_rsi_k")
+        stoch_d = indicators.get("stoch_rsi_d")
+        volume_ratio = indicators.get("volume_ratio")
+
+        rsi_oversold = config.get("rsi_oversold", 30.0)
+        rsi_overbought = config.get("rsi_overbought", 70.0)
+        adx_min = config.get("adx_min", 20.0)
+        volume_factor = config.get("volume_factor", 1.1)
+
+        if strategy_type == "ema_trend_pullback":
+            if ema_fast is None or ema_slow is None or rsi is None:
+                return False
+            trend_up = (ema_fast > ema_slow) and (ema_macro is None or ema_slow >= ema_macro * 0.995)
+            strong_trend = (adx is None or adx >= adx_min)
+            pullback_zone = (price <= ema_fast * 1.005) and (rsi <= rsi_oversold)
+            return trend_up and strong_trend and pullback_zone
+
+        elif strategy_type == "macd_ema_momentum":
+            if ema_slow is None or macd is None or macd_signal is None or macd_hist is None:
+                return False
+            above_ema = price > ema_slow
+            macd_bullish = (macd > macd_signal) and (macd_hist > 0) and (prev_macd_hist is None or macd_hist >= prev_macd_hist)
+            vol_ok = (volume_ratio is None or volume_ratio >= volume_factor)
+            rsi_ok = (rsi is None or rsi <= rsi_overbought)
+            return above_ema and macd_bullish and vol_ok and rsi_ok
+
+        elif strategy_type == "bb_squeeze_breakout":
+            if bb_middle is None or bb_width_pct is None or rsi is None:
+                return False
+            tf = (config.get("timeframe") or "5m").lower()
+            max_width = 7.0 if tf in ("4h", "1d") else 5.0
+            squeeze_ok = bb_width_pct <= max_width
+            breakout_ok = price > bb_middle and (50.0 <= rsi <= rsi_overbought)
+            vol_ok = (volume_ratio is None or volume_ratio >= volume_factor)
+            return squeeze_ok and breakout_ok and vol_ok
+
+        elif strategy_type == "triple_confluence_pro":
+            if rsi is None or stoch_k is None or stoch_d is None or bb_middle is None:
+                return False
+            macro_ok = (ema_macro is None or price >= ema_macro * 0.98)
+            osc_ok = (rsi <= rsi_oversold) and (stoch_k <= 25.0) and (stoch_k > stoch_d)
+            price_ok = price <= bb_middle
+            return macro_ok and osc_ok and price_ok
+
+        # Padrão: 'rsi_bb_reversion'
+        trigger_mode = config.get("activation_trigger", "or")
         rsi_condition = (rsi is not None and rsi <= rsi_oversold)
         bb_condition = (bb_lower is not None and price <= bb_lower)
 
@@ -409,6 +541,59 @@ class StrategyEngine:
             explanation["details"].append(f"Gatilho de compra inativo para {sym}: 'can_buy' está desativado na configuração.")
             return explanation
 
+        strategy_type = config.get("strategy_type", "rsi_bb_reversion")
+        strat_meta = STRATEGY_CATALOG.get(strategy_type, STRATEGY_CATALOG["rsi_bb_reversion"])
+        explanation["strategy_type"] = strategy_type
+        explanation["strategy_name"] = strat_meta["name"]
+
+        cp_str = f"{current_price:.4f}" if current_price is not None else "-"
+        rsi_str = f"{rsi:.2f}" if rsi is not None else "-"
+
+        if strategy_type == "ema_trend_pullback":
+            ef = indicators.get("ema_fast") if indicators else None
+            es = indicators.get("ema_slow") if indicators else None
+            em = indicators.get("ema_macro") if indicators else None
+            adx = indicators.get("adx") if indicators else None
+            adx_min = config.get("adx_min", 20.0)
+            explanation["summary"] = f"[{strat_meta['name']}] Aguardando pullback em tendência de alta (EMA20 > EMA50, ADX >= {adx_min}, RSI <= {rsi_limit})."
+            explanation["details"].append(f"EMA Rápida / Lenta / Macro: {ef or '-'} / {es or '-'} / {em or '-'}")
+            explanation["details"].append(f"ADX atual: {adx if adx is not None else '-'} (Mínimo: {adx_min})")
+            explanation["details"].append(f"Preço: ${cp_str} | RSI: {rsi_str} (Limiar pullback: <= {rsi_limit})")
+            return explanation
+
+        if strategy_type == "macd_ema_momentum":
+            es = indicators.get("ema_slow") if indicators else None
+            macd = indicators.get("macd") if indicators else None
+            sig = indicators.get("macd_signal") if indicators else None
+            hist = indicators.get("macd_hist") if indicators else None
+            vr = indicators.get("volume_ratio") if indicators else None
+            vf = config.get("volume_factor", 1.1)
+            explanation["summary"] = f"[{strat_meta['name']}] Aguardando momentum comprador (Preço > EMA50, MACD > Sinal, Volume >= {vf}x)."
+            explanation["details"].append(f"Preço: ${cp_str} vs EMA50: ${es or '-'}")
+            explanation["details"].append(f"MACD: {macd or '-'} | Sinal: {sig or '-'} | Histograma: {hist or '-'}")
+            explanation["details"].append(f"Volume Relativo: {vr or '-'}x (Mínimo: {vf}x) | RSI: {rsi_str}")
+            return explanation
+
+        if strategy_type == "bb_squeeze_breakout":
+            bb_mid = indicators.get("bb_middle") if indicators else None
+            bb_w = indicators.get("bb_width_pct") if indicators else None
+            vr = indicators.get("volume_ratio") if indicators else None
+            vf = config.get("volume_factor", 1.15)
+            explanation["summary"] = f"[{strat_meta['name']}] Aguardando rompimento de compressão BB (Preço > BB Média, RSI >= 50, Volume >= {vf}x)."
+            explanation["details"].append(f"Largura BB: {bb_w or '-'}% | Preço: ${cp_str} vs BB Média: ${bb_mid or '-'}")
+            explanation["details"].append(f"RSI: {rsi_str} (Zona força: 50-{config.get('rsi_overbought', 70.0)}) | Volume: {vr or '-'}x")
+            return explanation
+
+        if strategy_type == "triple_confluence_pro":
+            em = indicators.get("ema_macro") if indicators else None
+            bb_mid = indicators.get("bb_middle") if indicators else None
+            sk = indicators.get("stoch_rsi_k") if indicators else None
+            sd = indicators.get("stoch_rsi_d") if indicators else None
+            explanation["summary"] = f"[{strat_meta['name']}] Aguardando confluência tripla (EMA200, RSI <= {rsi_limit}, Stoch RSI K > D <= 25, Preço <= BB Média)."
+            explanation["details"].append(f"Preço: ${cp_str} vs EMA200: ${em or '-'} | BB Média: ${bb_mid or '-'}")
+            explanation["details"].append(f"RSI: {rsi_str} (<= {rsi_limit}) | Stoch RSI K/D: {sk or '-'} / {sd or '-'}")
+            return explanation
+
         rsi_met = (rsi is not None and rsi <= rsi_limit)
         bb_met = (bb_lower is not None and current_price is not None and current_price <= bb_lower)
 
@@ -422,8 +607,6 @@ class StrategyEngine:
             condition_text = "Preço <= Banda Inferior"
 
         explanation["summary"] = f"Aguardando gatilho de sobrevenda ({condition_text})."
-        rsi_str = f"{rsi:.2f}" if rsi is not None else "-"
-        cp_str = f"{current_price:.4f}" if current_price is not None else "-"
         bb_str = f"{bb_lower:.4f}" if bb_lower is not None else "-"
         explanation["details"].append(f"RSI atual: {rsi_str} (Limiar de sobrevenda: {rsi_limit}) -> {'ATENDIDO' if rsi_met else 'NÃO atingido'}")
         explanation["details"].append(

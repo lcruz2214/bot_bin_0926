@@ -94,8 +94,20 @@ document.addEventListener("DOMContentLoaded", () => {
     const portfolioWinRateEl = document.getElementById("portfolio-win-rate");
     const portfolioTotalTradesEl = document.getElementById("portfolio-total-trades");
 
-    // Formulário de Configuração
+    // Formulário de Configuração & Estratégia de Negócio
     const configForm = document.getElementById("bot-config-form");
+    const strategyTypeSelect = document.getElementById("cfg-strategy-type");
+    const strategyDescBox = document.getElementById("strategy-description-box");
+    const strategyParamsMenu = document.getElementById("strategy-params-menu");
+    const btnToggleStrategyMenu = document.getElementById("btn-toggle-strategy-menu");
+    const btnOptimizeStrategyTf = document.getElementById("btn-optimize-strategy-tf");
+    const groupTriggerMode = document.getElementById("group-trigger-mode");
+    const strategyAdvancedParams = document.getElementById("strategy-advanced-params");
+    const emaFastInput = document.getElementById("cfg-ema-fast");
+    const emaSlowInput = document.getElementById("cfg-ema-slow");
+    const emaMacroInput = document.getElementById("cfg-ema-macro");
+    const adxMinInput = document.getElementById("cfg-adx-min");
+    const volumeFactorInput = document.getElementById("cfg-volume-factor");
     const rsiPeriodInput = document.getElementById("cfg-rsi-period");
     const rsiOversoldInput = document.getElementById("cfg-rsi-oversold");
     const bbPeriodInput = document.getElementById("cfg-bb-period");
@@ -192,6 +204,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
             if (data.success && data.config) {
                 const c = data.config;
+                if (strategyTypeSelect) {
+                    strategyTypeSelect.value = c.strategy_type || "rsi_bb_reversion";
+                    updateStrategyUI(strategyTypeSelect.value, false);
+                }
+                if (emaFastInput) emaFastInput.value = c.ema_fast_period || 20;
+                if (emaSlowInput) emaSlowInput.value = c.ema_slow_period || 50;
+                if (emaMacroInput) emaMacroInput.value = c.ema_macro_period || 200;
+                if (adxMinInput) adxMinInput.value = c.adx_min !== undefined ? c.adx_min : 20;
+                if (volumeFactorInput) volumeFactorInput.value = c.volume_factor !== undefined ? c.volume_factor : 1.1;
                 rsiPeriodInput.value = c.rsi_period;
                 rsiOversoldInput.value = c.rsi_oversold;
                 bbPeriodInput.value = c.bb_period;
@@ -1000,6 +1021,10 @@ document.addEventListener("DOMContentLoaded", () => {
     socket.on("portfolio_summary", (data) => {
         portfolioEquityEl.textContent = `$${data.total_equity_usdt.toFixed(2)}`;
         portfolioOpenCapEl.textContent = `$${data.total_open_capital.toFixed(2)}`;
+        const initSub = document.getElementById("portfolio-initial-sub");
+        if (initSub && data.initial_balance_usdt !== undefined) {
+            initSub.textContent = `Inicial: $${Number(data.initial_balance_usdt).toFixed(2)} (clique p/ editar)`;
+        }
 
         const pnl = data.total_realized_pnl;
         portfolioRealizedPnlEl.textContent = `${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}`;
@@ -1120,10 +1145,140 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
+    const STRATEGY_DESCRIPTIONS = {
+        rsi_bb_reversion: "Compra em sobrevenda estatística (RSI baixo e/ou toque na Banda Inferior de Bollinger) com Trailing Buy no repique.",
+        ema_trend_pullback: "Alta Assertividade: Opera apenas a favor da tendência macro (EMA 20 > EMA 50 > EMA 200) com filtro de força ADX e entrada no pullback até a EMA 20.",
+        macd_ema_momentum: "Alta Assertividade: Combina preço acima da EMA 50, cruzamento positivo do MACD com histograma crescente e volume acima da média.",
+        bb_squeeze_breakout: "Alta Assertividade: Detecta compressão nas Bandas de Bollinger (Squeeze) seguida de rompimento comprador acima da média central com volume.",
+        triple_confluence_pro: "Máxima Assertividade: Exige 3 camadas simultâneas — filtro macro EMA 200, virada confirmada no Stoch RSI (K > D) + RSI e preço abaixo da BB Média."
+    };
+
+    function updateStrategyUI(strategyType, openMenu = false) {
+        if (strategyDescBox) {
+            strategyDescBox.textContent = STRATEGY_DESCRIPTIONS[strategyType] || STRATEGY_DESCRIPTIONS.rsi_bb_reversion;
+        }
+        const isClassic = (strategyType === "rsi_bb_reversion");
+        if (groupTriggerMode) groupTriggerMode.style.display = isClassic ? "block" : "none";
+        if (strategyAdvancedParams) strategyAdvancedParams.style.display = isClassic ? "none" : "block";
+        if (openMenu && strategyParamsMenu) {
+            strategyParamsMenu.style.display = "block";
+        }
+    }
+
+    async function applyRecommendedStrategyParams(strategyType, timeframe) {
+        try {
+            const resp = await fetch("/api/strategies/recommend", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ strategy_type: strategyType, timeframe: timeframe })
+            });
+            const data = await resp.json();
+            if (data.success && data.params) {
+                const p = data.params;
+                rsiPeriodInput.value = p.rsi_period;
+                rsiOversoldInput.value = p.rsi_oversold;
+                bbPeriodInput.value = p.bb_period;
+                bbStdInput.value = p.bb_std;
+                triggerModeSelect.value = p.activation_trigger;
+                if (emaFastInput) emaFastInput.value = p.ema_fast_period;
+                if (emaSlowInput) emaSlowInput.value = p.ema_slow_period;
+                if (emaMacroInput) emaMacroInput.value = p.ema_macro_period;
+                if (adxMinInput) adxMinInput.value = p.adx_min;
+                if (volumeFactorInput) volumeFactorInput.value = p.volume_factor;
+                trailingBuyDeltaInput.value = (p.trailing_buy_delta * 100).toFixed(2);
+                buyHysteresisInput.value = (p.buy_hysteresis * 100).toFixed(2);
+                trailingStopDeltaInput.value = (p.trailing_stop_delta * 100).toFixed(2);
+                sellHysteresisInput.value = (p.sell_hysteresis * 100).toFixed(2);
+                dropThreshInput.value = (p.drop_threshold_pct * 100).toFixed(2);
+                updatePercentagePreviews();
+            }
+        } catch (err) {
+            console.error("Erro ao buscar parâmetros recomendados:", err);
+        }
+    }
+
+    if (strategyTypeSelect) {
+        strategyTypeSelect.addEventListener("change", async (e) => {
+            const st = e.target.value;
+            updateStrategyUI(st, true);
+            const tf = cfgStrategyTimeframe ? cfgStrategyTimeframe.value : currentTimeframe;
+            await applyRecommendedStrategyParams(st, tf);
+            showToast(`Estratégia alterada! Parâmetros recomendados para ${tf} carregados — clique em "Salvar Parâmetros" para aplicar.`, "INFO");
+        });
+    }
+
+    if (btnToggleStrategyMenu && strategyParamsMenu) {
+        btnToggleStrategyMenu.addEventListener("click", () => {
+            const isHidden = strategyParamsMenu.style.display === "none";
+            strategyParamsMenu.style.display = isHidden ? "block" : "none";
+        });
+    }
+
+    if (btnOptimizeStrategyTf) {
+        btnOptimizeStrategyTf.addEventListener("click", async () => {
+            const st = strategyTypeSelect ? strategyTypeSelect.value : "rsi_bb_reversion";
+            const tf = cfgStrategyTimeframe ? cfgStrategyTimeframe.value : "5m";
+            if (strategyParamsMenu) strategyParamsMenu.style.display = "block";
+            await applyRecommendedStrategyParams(st, tf);
+            showToast(`Parâmetros otimizados para ${tf} carregados! Clique em "Salvar Parâmetros" para confirmar.`, "SUCCESS");
+        });
+    }
+
+    // Modal: Definir Patrimônio Inicial
+    const cardPortfolioEquity = document.getElementById("card-portfolio-equity");
+    const modalInitialBalance = document.getElementById("modal-initial-balance");
+    const inputInitialBalance = document.getElementById("input-initial-balance");
+    const chkResetWithBalance = document.getElementById("chk-reset-with-balance");
+    const btnCloseModalBalance = document.getElementById("btn-close-modal-balance");
+    const btnCancelInitialBalance = document.getElementById("btn-cancel-initial-balance");
+    const btnConfirmInitialBalance = document.getElementById("btn-confirm-initial-balance");
+
+    if (cardPortfolioEquity && modalInitialBalance) {
+        cardPortfolioEquity.addEventListener("click", () => {
+            modalInitialBalance.classList.add("open");
+            if (inputInitialBalance) inputInitialBalance.focus();
+        });
+    }
+    [btnCloseModalBalance, btnCancelInitialBalance].forEach(btn => {
+        if (btn && modalInitialBalance) {
+            btn.addEventListener("click", () => modalInitialBalance.classList.remove("open"));
+        }
+    });
+    document.querySelectorAll(".btn-preset-balance").forEach(btn => {
+        btn.addEventListener("click", () => {
+            if (inputInitialBalance) inputInitialBalance.value = btn.getAttribute("data-val");
+        });
+    });
+    if (btnConfirmInitialBalance) {
+        btnConfirmInitialBalance.addEventListener("click", async () => {
+            const val = parseFloat(inputInitialBalance.value);
+            if (isNaN(val) || val < 10) {
+                showToast("Informe um valor válido (mínimo $10.00 USDT).", "ERROR");
+                return;
+            }
+            const resetAll = chkResetWithBalance ? chkResetWithBalance.checked : false;
+            const resp = await fetch("/api/paper/initial-balance", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ initial_balance: val, reset_all: resetAll })
+            });
+            const res = await resp.json();
+            if (res.success) {
+                modalInitialBalance.classList.remove("open");
+                showToast(`Patrimônio inicial definido para $${val.toFixed(2)} USDT!`, "SUCCESS");
+                loadSymbolData(currentSymbol);
+            } else {
+                showToast(res.error || "Erro ao definir patrimônio inicial.", "ERROR");
+            }
+        });
+    }
+
     document.getElementById("btn-reset-paper").addEventListener("click", async () => {
-        if (confirm("Deseja realmente resetar o saldo de simulação (paper trading) e fechar posições?")) {
-            await fetch("/api/paper/reset", { method: "POST" });
-            showToast("Ambiente de simulação resetado para $10,000 USDT.", "INFO");
+        if (confirm("Deseja realmente resetar TUDO na simulação (Patrimônio, PnL, Taxa de Acerto, Posições e Ordens)?")) {
+            const resp = await fetch("/api/paper/reset", { method: "POST" });
+            const res = await resp.json();
+            const equity = res.portfolio ? res.portfolio.total_equity_usdt.toFixed(2) : "10000.00";
+            showToast(`Caixa resetado completamente! Patrimônio: $${equity} USDT | PnL e Taxa de Acerto zerados.`, "INFO");
             loadSymbolData(currentSymbol);
         }
     });
@@ -1132,6 +1287,12 @@ document.addEventListener("DOMContentLoaded", () => {
     configForm.addEventListener("submit", async (e) => {
         e.preventDefault();
         const payload = {
+            strategy_type: strategyTypeSelect ? strategyTypeSelect.value : "rsi_bb_reversion",
+            ema_fast_period: emaFastInput ? parseInt(emaFastInput.value) : 20,
+            ema_slow_period: emaSlowInput ? parseInt(emaSlowInput.value) : 50,
+            ema_macro_period: emaMacroInput ? parseInt(emaMacroInput.value) : 200,
+            adx_min: adxMinInput ? parseFloat(adxMinInput.value) : 20.0,
+            volume_factor: volumeFactorInput ? parseFloat(volumeFactorInput.value) : 1.1,
             rsi_period: parseInt(rsiPeriodInput.value),
             rsi_oversold: parseFloat(rsiOversoldInput.value),
             bb_period: parseInt(bbPeriodInput.value),

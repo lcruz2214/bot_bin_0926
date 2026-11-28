@@ -104,6 +104,13 @@ class DatabaseHandler:
             ("bot_configs", "kill_switch_mode", "VARCHAR(30) DEFAULT 'PARADA_OPERACIONAL'"),
             ("bot_configs", "safe_mode_active", "BOOLEAN DEFAULT FALSE"),
             ("bot_configs", "safe_mode_reason", "VARCHAR(255) DEFAULT ''"),
+            ("bot_configs", "strategy_type", "VARCHAR(40) DEFAULT 'rsi_bb_reversion'"),
+            ("bot_configs", "ema_fast_period", "INTEGER DEFAULT 20"),
+            ("bot_configs", "ema_slow_period", "INTEGER DEFAULT 50"),
+            ("bot_configs", "ema_macro_period", "INTEGER DEFAULT 200"),
+            ("bot_configs", "adx_min", "FLOAT DEFAULT 20.0"),
+            ("bot_configs", "volume_factor", "FLOAT DEFAULT 1.1"),
+            ("bot_configs", "initial_balance_usdt", "FLOAT DEFAULT 10000.0"),
             ("positions", "state", "VARCHAR(30) DEFAULT 'PROTECAO_ATIVA'"),
             ("positions", "entry_count", "INTEGER DEFAULT 1"),
             ("positions", "trade_id", "INTEGER"),
@@ -623,12 +630,18 @@ class DatabaseHandler:
         - Alocação Máx Ativo: 200.0 USDT, Limite Capital Total Aberto: 500.0 USDT
         """
         defaults = {
+            "strategy_type": Config.DEFAULT_STRATEGY_TYPE,
             "rsi_period": Config.DEFAULT_RSI_PERIOD,
             "rsi_oversold": Config.DEFAULT_RSI_OVERSOLD,
             "rsi_overbought": Config.DEFAULT_RSI_OVERBOUGHT,
             "bb_period": Config.DEFAULT_BB_PERIOD,
             "bb_std": Config.DEFAULT_BB_STD,
             "activation_trigger": Config.DEFAULT_ACTIVATION_TRIGGER,
+            "ema_fast_period": 20,
+            "ema_slow_period": 50,
+            "ema_macro_period": 200,
+            "adx_min": 20.0,
+            "volume_factor": 1.1,
             "timeframe": Config.DEFAULT_TIMEFRAME,
             "trailing_buy_delta": Config.DEFAULT_TRAILING_BUY_DELTA,
             "buy_hysteresis": Config.DEFAULT_BUY_HYSTERESIS,
@@ -1122,6 +1135,39 @@ class DatabaseHandler:
                 "active_orders_count": active_orders_count,
                 "open_positions_count": len(open_positions)
             }
+
+    def get_initial_balance_usdt(self) -> float:
+        """Retorna o patrimônio inicial configurado para a simulação."""
+        with self.get_session() as session:
+            global_cfg = session.query(BotConfig).filter_by(is_global=True).first()
+            if global_cfg and getattr(global_cfg, "initial_balance_usdt", None):
+                return float(global_cfg.initial_balance_usdt)
+            return float(Config.INITIAL_BALANCE_USDT)
+
+    def set_initial_balance_usdt(self, amount: float) -> float:
+        """Define o patrimônio inicial da simulação na configuração global."""
+        clean_amount = max(10.0, float(amount))
+        with self.get_session() as session:
+            global_cfg = session.query(BotConfig).filter_by(is_global=True).first()
+            if global_cfg:
+                global_cfg.initial_balance_usdt = clean_amount
+                global_cfg.updated_at = datetime.now(timezone.utc)
+                session.commit()
+        return clean_amount
+
+    def reset_simulation_data(self):
+        """
+        Reseta completamente o histórico da simulação (posições, ordens, trades, PnL, taxa de acerto e trailing states).
+        """
+        with self.get_session() as session:
+            session.query(PositionTransition).delete(synchronize_session=False)
+            session.query(Execution).delete(synchronize_session=False)
+            session.query(TradeLog).delete(synchronize_session=False)
+            session.query(Trade).delete(synchronize_session=False)
+            session.query(Position).delete(synchronize_session=False)
+            session.query(Order).delete(synchronize_session=False)
+            session.query(TrailingState).delete(synchronize_session=False)
+            session.commit()
 
 # Instância Singleton
 db = DatabaseHandler()

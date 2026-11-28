@@ -25,7 +25,11 @@ class OrderManager:
 
     def __init__(self, socketio_emitter: Optional[Callable] = None):
         self.socketio_emitter = socketio_emitter
-        self.paper_balance_usdt = Config.INITIAL_BALANCE_USDT
+        try:
+            self.initial_balance_usdt = db.get_initial_balance_usdt()
+        except Exception:
+            self.initial_balance_usdt = Config.INITIAL_BALANCE_USDT
+        self.paper_balance_usdt = self.initial_balance_usdt
 
     def set_socketio_emitter(self, emitter: Callable):
         self.socketio_emitter = emitter
@@ -419,16 +423,47 @@ class OrderManager:
 
     def get_portfolio_data(self) -> Dict[str, Any]:
         data = db.get_portfolio_summary()
+        data["initial_balance_usdt"] = round(self.initial_balance_usdt, 2)
         data["paper_balance_usdt"] = round(self.paper_balance_usdt, 2)
         data["total_equity_usdt"] = round(self.paper_balance_usdt + data["total_open_capital"] + data["total_unrealized_pnl"], 2)
         return data
 
-    def reset_paper_trading(self):
-        """Reinicia o ambiente simulado para testes limpos."""
-        self.paper_balance_usdt = Config.INITIAL_BALANCE_USDT
-        db.cancel_active_orders()
-        for pos in db.get_all_open_positions():
-            db.close_position(pos["symbol"], pos["current_price"], "PAPER_RESET")
-        db.log_event("PAPER_RESET", "Paper trading reiniciado com saldo de 10.000 USDT", level="INFO")
+    def set_initial_balance(self, amount: float, reset_all: bool = False) -> float:
+        """Define o patrimônio inicial da simulação e ajusta o caixa."""
+        clean_amount = db.set_initial_balance_usdt(amount)
+        if reset_all:
+            self.reset_paper_trading(initial_balance=clean_amount)
+            return clean_amount
+
+        delta = clean_amount - self.initial_balance_usdt
+        self.initial_balance_usdt = clean_amount
+        self.paper_balance_usdt = max(0.0, self.paper_balance_usdt + delta)
+        db.log_event(
+            "PATRIMONIO_INICIAL_DEFINIDO",
+            f"Patrimônio inicial da simulação definido para ${clean_amount:.2f} USDT",
+            level="INFO"
+        )
         self.emit_event("portfolio_summary", self.get_portfolio_data())
-        logger.info("Paper trading reiniciado com sucesso.")
+        return clean_amount
+
+    def reset_paper_trading(self, initial_balance: Optional[float] = None):
+        """Reinicia completamente o ambiente simulado (patrimônio, PnL, taxa de acerto, posições e ordens)."""
+        if initial_balance is not None:
+            self.initial_balance_usdt = db.set_initial_balance_usdt(initial_balance)
+        else:
+            try:
+                self.initial_balance_usdt = db.get_initial_balance_usdt()
+            except Exception:
+                pass
+
+        self.paper_balance_usdt = self.initial_balance_usdt
+        db.reset_simulation_data()
+        db.log_event(
+            "PAPER_RESET",
+            f"Caixa resetado completamente (Patrimônio: ${self.paper_balance_usdt:.2f} USDT, PnL e Taxa de Acerto zerados)",
+            level="INFO"
+        )
+        self.emit_event("portfolio_summary", self.get_portfolio_data())
+        self.emit_event("positions_update", [])
+        self.emit_event("orders_update", [])
+        logger.info(f"Paper trading resetado completamente para ${self.paper_balance_usdt:.2f} USDT.")

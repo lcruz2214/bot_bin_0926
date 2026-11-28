@@ -8,7 +8,12 @@ from database.db_handler import db
 from core.market_stream import BinanceMarketStream
 from core.indicators import TechnicalIndicators
 from core.order_manager import OrderManager
-from core.strategy_engine import StrategyEngine
+from core.strategy_engine import (
+    StrategyEngine,
+    STRATEGY_CATALOG,
+    TIMEFRAME_RISK_PROFILES,
+    get_recommended_params_for_strategy
+)
 from core.recovery_manager import RecoveryManager
 
 # Configuração de Logs
@@ -55,7 +60,13 @@ def handle_candle_update(symbol: str, timeframe: str, candle: dict, df_buffer):
         strategy_tf = (cfg.get("timeframe") or Config.DEFAULT_TIMEFRAME).lower()
 
         indicators = TechnicalIndicators.get_latest_indicators(
-            df_buffer, rsi_period=rsi_p, bb_period=bb_p, bb_std=bb_std
+            df_buffer,
+            rsi_period=rsi_p,
+            bb_period=bb_p,
+            bb_std=bb_std,
+            ema_fast_period=cfg.get("ema_fast_period", 20),
+            ema_slow_period=cfg.get("ema_slow_period", 50),
+            ema_macro_period=cfg.get("ema_macro_period", 200)
         )
 
         if timeframe.lower() == strategy_tf:
@@ -266,7 +277,15 @@ def api_explain():
 
     key = f"{symbol}_{tf}"
     df = market_stream.candle_buffers.get(key)
-    indicators = TechnicalIndicators.get_latest_indicators(df, rsi_period=rsi_p, bb_period=bb_p, bb_std=bb_std) if df is not None else {}
+    indicators = TechnicalIndicators.get_latest_indicators(
+        df,
+        rsi_period=rsi_p,
+        bb_period=bb_p,
+        bb_std=bb_std,
+        ema_fast_period=cfg.get("ema_fast_period", 20),
+        ema_slow_period=cfg.get("ema_slow_period", 50),
+        ema_macro_period=cfg.get("ema_macro_period", 200)
+    ) if df is not None else {}
 
     explanation = strategy_engine.explain_decision(symbol, current_price=latest_price, indicators=indicators)
     return jsonify({"success": True, "explanation": explanation})
@@ -318,16 +337,40 @@ def api_apply_default_config():
     socketio.emit("config_updated", {"symbol": symbol, "config": cfg})
     return jsonify({"success": True, "config": cfg, "message": "Configuração padrão de RSI e Bollinger aplicada com sucesso."})
 
+@app.route("/api/strategies", methods=["GET"])
+def api_get_strategies():
+    """Retorna o catálogo das 5 estratégias de negócio e perfis por timeframe."""
+    return jsonify({
+        "success": True,
+        "strategies": list(STRATEGY_CATALOG.values()),
+        "timeframe_profiles": TIMEFRAME_RISK_PROFILES
+    })
+
+@app.route("/api/strategies/recommend", methods=["POST"])
+def api_recommend_strategy_params():
+    """Retorna parâmetros recomendados para a estratégia e timeframe escolhidos."""
+    data = request.json or {}
+    strategy_type = data.get("strategy_type", Config.DEFAULT_STRATEGY_TYPE)
+    timeframe = data.get("timeframe", Config.DEFAULT_TIMEFRAME)
+    recommended = get_recommended_params_for_strategy(strategy_type, timeframe)
+    return jsonify({"success": True, "params": recommended})
+
 @app.route("/api/config/defaults", methods=["GET"])
 def api_get_default_config():
     """Retorna os valores padrão da estratégia."""
     defaults = {
+        "strategy_type": Config.DEFAULT_STRATEGY_TYPE,
         "rsi_period": Config.DEFAULT_RSI_PERIOD,
         "rsi_oversold": Config.DEFAULT_RSI_OVERSOLD,
         "rsi_overbought": Config.DEFAULT_RSI_OVERBOUGHT,
         "bb_period": Config.DEFAULT_BB_PERIOD,
         "bb_std": Config.DEFAULT_BB_STD,
         "activation_trigger": Config.DEFAULT_ACTIVATION_TRIGGER,
+        "ema_fast_period": 20,
+        "ema_slow_period": 50,
+        "ema_macro_period": 200,
+        "adx_min": 20.0,
+        "volume_factor": 1.1,
         "timeframe": Config.DEFAULT_TIMEFRAME,
         "trailing_buy_delta": Config.DEFAULT_TRAILING_BUY_DELTA,
         "buy_hysteresis": Config.DEFAULT_BUY_HYSTERESIS,
@@ -419,10 +462,45 @@ def api_portfolio():
     summary = order_manager.get_portfolio_data()
     return jsonify({"success": True, "portfolio": summary})
 
+@app.route("/api/paper/initial-balance", methods=["POST"])
+def api_set_initial_balance():
+    data = request.json or {}
+    try:
+        amount = float(data.get("initial_balance", 0))
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "Valor de patrimônio inicial inválido."}), 400
+    if amount < 10.0:
+        return jsonify({"success": False, "error": "O patrimônio inicial mínimo é de $10.00 USDT."}), 400
+
+    reset_all = bool(data.get("reset_all", False))
+    if reset_all:
+        strategy_engine.active_trailing_buys.clear()
+    new_balance = order_manager.set_initial_balance(amount, reset_all=reset_all)
+    return jsonify({
+        "success": True,
+        "initial_balance_usdt": new_balance,
+        "portfolio": order_manager.get_portfolio_data()
+    })
+
 @app.route("/api/paper/reset", methods=["POST"])
 def api_reset_paper():
-    order_manager.reset_paper_trading()
-    return jsonify({"success": True, "message": "Paper trading reiniciado com sucesso."})
+    data = request.json or {}
+    initial_balance = data.get("initial_balance")
+    if initial_balance is not None:
+        try:
+            initial_balance = float(initial_balance)
+            if initial_balance < 10.0:
+                return jsonify({"success": False, "error": "O patrimônio inicial mínimo é de $10.00 USDT."}), 400
+        except (TypeError, ValueError):
+            initial_balance = None
+
+    strategy_engine.active_trailing_buys.clear()
+    order_manager.reset_paper_trading(initial_balance=initial_balance)
+    return jsonify({
+        "success": True,
+        "message": "Caixa resetado completamente (Patrimônio, PnL e Taxa de Acerto).",
+        "portfolio": order_manager.get_portfolio_data()
+    })
 
 @app.route("/api/bot/toggle", methods=["POST"])
 def api_toggle_bot():
