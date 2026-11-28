@@ -280,11 +280,11 @@ class TestCryptoBot(unittest.TestCase):
         print("[TEST PASS] Regra RF-TRAIL-003 garantida: Stop estritamente nunca diminui!")
 
     def test_excluded_timeframes_and_default_strategy_config(self):
-        """Valida que os tempos 1m e 3m foram excluídos e que a configuração padrão de RSI e BB é aplicada com sucesso."""
-        # 1. 1m e 3m não podem estar nos timeframes disponíveis
-        self.assertNotIn("1m", Config.AVAILABLE_TIMEFRAMES)
-        self.assertNotIn("3m", Config.AVAILABLE_TIMEFRAMES)
-        self.assertEqual(Config.DEFAULT_TIMEFRAME, "5m")
+        """Valida que os tempos 1m, 3m, 5m, 15m e 30m foram excluídos e que a configuração padrão de RSI e BB é aplicada com sucesso."""
+        # 1. Timeframes curtos não podem estar nos timeframes disponíveis
+        for excluded_tf in ("1m", "3m", "5m", "15m", "30m"):
+            self.assertNotIn(excluded_tf, Config.AVAILABLE_TIMEFRAMES)
+        self.assertEqual(Config.DEFAULT_TIMEFRAME, "1h")
 
         # 2. Aplicação de configuração padrão para um par específico
         sym = "TEST_PAD_USDT"
@@ -296,7 +296,7 @@ class TestCryptoBot(unittest.TestCase):
             "bb_period": 10,
             "bb_std": 3.0,
             "activation_trigger": "and",
-            "timeframe": "15m"
+            "timeframe": "4h"
         })
 
         # Aplica padrão
@@ -306,7 +306,7 @@ class TestCryptoBot(unittest.TestCase):
         self.assertEqual(res["bb_period"], 20)
         self.assertEqual(res["bb_std"], 2.0)
         self.assertEqual(res["activation_trigger"], "or")
-        self.assertEqual(res["timeframe"], "5m")
+        self.assertEqual(res["timeframe"], "1h")
 
         db.delete_asset(sym)
         print("[TEST PASS] Exclusão de 1m/3m e configuração padrão de RSI/BB validados com sucesso!")
@@ -337,7 +337,7 @@ class TestCryptoBot(unittest.TestCase):
         from core.strategy_engine import STRATEGY_CATALOG, get_recommended_params_for_strategy
 
         self.assertEqual(len(STRATEGY_CATALOG), 5)
-        for tf in ("5m", "15m", "1h", "4h", "1d"):
+        for tf in ("1h", "2h", "4h", "1d"):
             for strat_id in STRATEGY_CATALOG.keys():
                 rec = get_recommended_params_for_strategy(strat_id, tf)
                 self.assertEqual(rec["strategy_type"], strat_id)

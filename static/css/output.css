@@ -312,6 +312,8 @@ body {
   box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
   gap: 0.75rem;
 }
 

@@ -390,7 +390,7 @@ def api_get_default_config():
 def api_chart_data():
     symbol = request.args.get("symbol", Config.AVAILABLE_SYMBOLS[0]).upper()
     timeframe = request.args.get("timeframe", Config.DEFAULT_TIMEFRAME).lower().strip()
-    if timeframe in ("1m", "3m"):
+    if timeframe not in Config.AVAILABLE_TIMEFRAMES:
         timeframe = Config.DEFAULT_TIMEFRAME
     cfg = db.get_config(symbol)
     rsi_p = cfg.get("rsi_period", Config.DEFAULT_RSI_PERIOD)

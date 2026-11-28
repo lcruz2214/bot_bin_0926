@@ -56,11 +56,12 @@ class BotChartManager {
         // 1. Gráfico Principal de Candles
         this.candleChart = LightweightCharts.createChart(this.candleContainer, {
             ...chartTheme,
-            width: this.candleContainer.clientWidth || 600,
-            height: this.candleContainer.clientHeight || 400,
+            autoSize: true,
             rightPriceScale: {
                 borderColor: "#1e293b",
-                autoScale: true
+                minimumWidth: 78,
+                autoScale: true,
+                scaleMargins: { top: 0.08, bottom: 0.08 }
             }
         });
 
@@ -98,19 +99,22 @@ class BotChartManager {
         // 2. Subgráfico de RSI
         this.rsiChart = LightweightCharts.createChart(this.rsiContainer, {
             ...chartTheme,
-            width: this.rsiContainer.clientWidth || 600,
-            height: this.rsiContainer.clientHeight || 140,
+            autoSize: true,
             rightPriceScale: {
                 borderColor: "#1e293b",
+                minimumWidth: 78,
                 scaleMargins: { top: 0.1, bottom: 0.1 },
-                autoScale: false
+                autoScale: true
             }
         });
 
         this.rsiSeries = this.rsiChart.addLineSeries({
             color: "#a855f7",
             lineWidth: 2,
-            title: "RSI (14)"
+            title: "RSI (14)",
+            autoscaleInfoProvider: () => ({
+                priceRange: { minValue: 0, maxValue: 100 }
+            })
         });
 
         // Linhas de Sobrecompra (70) e Sobrevenda (30) no RSI
@@ -150,21 +154,25 @@ class BotChartManager {
     handleResize() {
         const resize = () => {
             if (this.candleChart && this.candleContainer && this.candleContainer.clientWidth > 0) {
-                this.candleChart.applyOptions({
-                    width: this.candleContainer.clientWidth,
-                    height: this.candleContainer.clientHeight || 400
-                });
+                this.candleChart.resize(
+                    this.candleContainer.clientWidth,
+                    this.candleContainer.clientHeight || 420
+                );
             }
             if (this.rsiChart && this.rsiContainer && this.rsiContainer.clientWidth > 0) {
-                this.rsiChart.applyOptions({
-                    width: this.rsiContainer.clientWidth,
-                    height: this.rsiContainer.clientHeight || 140
-                });
+                this.rsiChart.resize(
+                    this.rsiContainer.clientWidth,
+                    this.rsiContainer.clientHeight || 150
+                );
             }
         };
         window.addEventListener("resize", resize);
-        // Garante que o resize rode também após carregar a página
-        setTimeout(resize, 200);
+        if (typeof ResizeObserver !== "undefined") {
+            const ro = new ResizeObserver(() => resize());
+            if (this.candleContainer) ro.observe(this.candleContainer);
+            if (this.rsiContainer) ro.observe(this.rsiContainer);
+        }
+        setTimeout(resize, 150);
     }
 
     _sortAndDedup(data) {
@@ -199,16 +207,16 @@ class BotChartManager {
 
         // Ajusta dimensões dos gráficos se os containers possuírem largura real
         if (this.candleContainer && this.candleContainer.clientWidth > 0) {
-            this.candleChart.applyOptions({
-                width: this.candleContainer.clientWidth,
-                height: this.candleContainer.clientHeight || 400
-            });
+            this.candleChart.resize(
+                this.candleContainer.clientWidth,
+                this.candleContainer.clientHeight || 420
+            );
         }
         if (this.rsiContainer && this.rsiContainer.clientWidth > 0) {
-            this.rsiChart.applyOptions({
-                width: this.rsiContainer.clientWidth,
-                height: this.rsiContainer.clientHeight || 140
-            });
+            this.rsiChart.resize(
+                this.rsiContainer.clientWidth,
+                this.rsiContainer.clientHeight || 150
+            );
         }
 
         try {

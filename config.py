@@ -38,9 +38,9 @@ class Config:
     AVAILABLE_SYMBOLS = [
         s.strip().upper() for s in os.getenv("DEFAULT_SYMBOLS", "BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT").split(",") if s.strip()
     ]
-    AVAILABLE_TIMEFRAMES = ["5m", "15m", "30m", "1h", "2h", "4h", "1d"]
-    _raw_tf = os.getenv("DEFAULT_TIMEFRAME", "5m").lower().strip()
-    DEFAULT_TIMEFRAME = _raw_tf if _raw_tf in AVAILABLE_TIMEFRAMES else "5m"
+    AVAILABLE_TIMEFRAMES = ["1h", "2h", "4h", "1d"]
+    _raw_tf = os.getenv("DEFAULT_TIMEFRAME", "1h").lower().strip()
+    DEFAULT_TIMEFRAME = _raw_tf if _raw_tf in AVAILABLE_TIMEFRAMES else "1h"
     
     # Amostragem Mínima de Histórico de Candles por Período / Timeframe (mínimo 90 amostras)
     MIN_CANDLE_SAMPLES = int(os.getenv("MIN_CANDLE_SAMPLES", "90"))

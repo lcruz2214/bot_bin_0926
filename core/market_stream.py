@@ -23,7 +23,7 @@ class BinanceMarketStream:
     - Remoção dinâmica de pares do stream de mercado (Exclusão de Pares).
     """
 
-    def __init__(self, symbols: List[str] = None, timeframe: str = "5m"):
+    def __init__(self, symbols: List[str] = None, timeframe: str = "1h"):
         self.symbols = [s.upper() for s in (symbols or Config.AVAILABLE_SYMBOLS)]
         self.timeframe = timeframe or Config.DEFAULT_TIMEFRAME
         self.running = False
@@ -54,7 +54,7 @@ class BinanceMarketStream:
                 except Exception as e:
                     logger.error(f"Erro no callback de status do WebSocket: {e}")
 
-    def fetch_historical_klines(self, symbol: str, interval: str = "5m", limit: int = None) -> pd.DataFrame:
+    def fetch_historical_klines(self, symbol: str, interval: str = "1h", limit: int = None) -> pd.DataFrame:
         """Busca histórico de candles via REST API da Binance para o intervalo solicitado garantindo no mínimo 90 amostras."""
         req_limit = limit if limit is not None else Config.DEFAULT_CANDLE_LIMIT
         req_limit = max(int(req_limit), Config.MIN_CANDLE_SAMPLES)
@@ -128,7 +128,7 @@ class BinanceMarketStream:
                 except Exception as e:
                     logger.error(f"Erro ao enviar SUBSCRIBE para {stream_name}: {e}")
 
-    def get_chart_data(self, symbol: str, timeframe: str = "5m", rsi_period: int = 14, bb_period: int = 20, bb_std: float = 2.0) -> Dict:
+    def get_chart_data(self, symbol: str, timeframe: str = "1h", rsi_period: int = 14, bb_period: int = 20, bb_std: float = 2.0) -> Dict:
         """Retorna histórico de candles no timeframe selecionado com indicadores calculados e garantia mínima de 90 amostras."""
         sym = symbol.upper().strip()
         tf = (timeframe or Config.DEFAULT_TIMEFRAME).lower().strip()

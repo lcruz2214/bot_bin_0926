@@ -143,7 +143,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Estado da Aplicação
     let currentSymbol = symbolSelect.value || "BTCUSDT";
-    let currentTimeframe = "5m";
+    let currentTimeframe = "1h";
     let lastKnownPrice = 0.0;
     let currentExecutionMode = "PAPER";
 
@@ -233,7 +233,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 const canBuy = (c.can_buy !== false);
                 updateCanBuyUI(canBuy);
                 if (c.timeframe && cfgStrategyTimeframe) {
-                    const cleanTf = (c.timeframe === "1m" || c.timeframe === "3m") ? "5m" : c.timeframe;
+                    const validTfs = ["1h", "2h", "4h", "1d"];
+                    const cleanTf = validTfs.includes(c.timeframe) ? c.timeframe : "1h";
                     cfgStrategyTimeframe.value = cleanTf;
                 }
 
@@ -619,11 +620,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function renderManagePairsTable(assets) {
         const tfOptions = [
-            { val: "1m", label: "1m (1 Minuto)" },
-            { val: "3m", label: "3m (3 Minutos)" },
-            { val: "5m", label: "5m (5 Minutos)" },
-            { val: "15m", label: "15m (15 Minutos)" },
-            { val: "30m", label: "30m (30 Minutos)" },
             { val: "1h", label: "1h (1 Hora)" },
             { val: "2h", label: "2h (2 Horas)" },
             { val: "4h", label: "4h (4 Horas)" },
@@ -632,7 +628,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
         managePairsTableBody.innerHTML = assets.map(a => {
             const isBuy = a.can_buy !== false;
-            const currentTf = (a.timeframe === "1m" || a.timeframe === "3m") ? "5m" : (a.timeframe || "5m");
+            const validTfs = ["1h", "2h", "4h", "1d"];
+            const currentTf = validTfs.includes(a.timeframe) ? a.timeframe : "1h";
             const optionsHtml = tfOptions.map(opt => `
                 <option value="${opt.val}" ${opt.val === currentTf ? "selected" : ""}>${opt.label}</option>
             `).join("");
@@ -1153,15 +1150,73 @@ document.addEventListener("DOMContentLoaded", () => {
         triple_confluence_pro: "Máxima Assertividade: Exige 3 camadas simultâneas — filtro macro EMA 200, virada confirmada no Stoch RSI (K > D) + RSI e preço abaixo da BB Média."
     };
 
-    function updateStrategyUI(strategyType, openMenu = false) {
+    function updateStrategyUI(strategyType) {
         if (strategyDescBox) {
             strategyDescBox.textContent = STRATEGY_DESCRIPTIONS[strategyType] || STRATEGY_DESCRIPTIONS.rsi_bb_reversion;
         }
-        const isClassic = (strategyType === "rsi_bb_reversion");
-        if (groupTriggerMode) groupTriggerMode.style.display = isClassic ? "block" : "none";
-        if (strategyAdvancedParams) strategyAdvancedParams.style.display = isClassic ? "none" : "block";
-        if (openMenu && strategyParamsMenu) {
-            strategyParamsMenu.style.display = "block";
+        const groupRsiRow = document.getElementById("group-rsi-row");
+        const groupRsiOversold = document.getElementById("group-rsi-oversold");
+        const groupBbRow = document.getElementById("group-bb-row");
+        const groupEmaFastSlow = document.getElementById("group-ema-fast-slow");
+        const groupEmaFast = document.getElementById("group-ema-fast");
+        const groupEmaSlow = document.getElementById("group-ema-slow");
+        const groupEmaMacroAdx = document.getElementById("group-ema-macro-adx");
+        const groupEmaMacro = document.getElementById("group-ema-macro");
+        const groupAdxMin = document.getElementById("group-adx-min");
+        const groupVolumeFactor = document.getElementById("group-volume-factor");
+
+        const setVis = (el, visible) => { if (el) el.style.display = visible ? "" : "none"; };
+
+        if (strategyType === "rsi_bb_reversion") {
+            setVis(groupRsiRow, true);
+            setVis(groupRsiOversold, true);
+            setVis(groupBbRow, true);
+            setVis(groupTriggerMode, true);
+            setVis(strategyAdvancedParams, false);
+        } else if (strategyType === "ema_trend_pullback") {
+            setVis(groupRsiRow, true);
+            setVis(groupRsiOversold, true);
+            setVis(groupBbRow, false);
+            setVis(groupTriggerMode, false);
+            setVis(strategyAdvancedParams, true);
+            setVis(groupEmaFastSlow, true);
+            setVis(groupEmaFast, true);
+            setVis(groupEmaSlow, true);
+            setVis(groupEmaMacroAdx, true);
+            setVis(groupEmaMacro, true);
+            setVis(groupAdxMin, true);
+            setVis(groupVolumeFactor, false);
+        } else if (strategyType === "macd_ema_momentum") {
+            setVis(groupRsiRow, true);
+            setVis(groupRsiOversold, false);
+            setVis(groupBbRow, false);
+            setVis(groupTriggerMode, false);
+            setVis(strategyAdvancedParams, true);
+            setVis(groupEmaFastSlow, true);
+            setVis(groupEmaFast, false);
+            setVis(groupEmaSlow, true);
+            setVis(groupEmaMacroAdx, false);
+            setVis(groupVolumeFactor, true);
+        } else if (strategyType === "bb_squeeze_breakout") {
+            setVis(groupRsiRow, true);
+            setVis(groupRsiOversold, false);
+            setVis(groupBbRow, true);
+            setVis(groupTriggerMode, false);
+            setVis(strategyAdvancedParams, true);
+            setVis(groupEmaFastSlow, false);
+            setVis(groupEmaMacroAdx, false);
+            setVis(groupVolumeFactor, true);
+        } else if (strategyType === "triple_confluence_pro") {
+            setVis(groupRsiRow, true);
+            setVis(groupRsiOversold, true);
+            setVis(groupBbRow, true);
+            setVis(groupTriggerMode, false);
+            setVis(strategyAdvancedParams, true);
+            setVis(groupEmaFastSlow, false);
+            setVis(groupEmaMacroAdx, true);
+            setVis(groupEmaMacro, true);
+            setVis(groupAdxMin, false);
+            setVis(groupVolumeFactor, false);
         }
     }
 
@@ -1200,10 +1255,16 @@ document.addEventListener("DOMContentLoaded", () => {
     if (strategyTypeSelect) {
         strategyTypeSelect.addEventListener("change", async (e) => {
             const st = e.target.value;
-            updateStrategyUI(st, true);
+            updateStrategyUI(st);
+            if (strategyParamsMenu) {
+                strategyParamsMenu.style.display = "none";
+            }
+            if (btnToggleStrategyMenu) {
+                btnToggleStrategyMenu.innerHTML = "⚙️ Abrir Parâmetros &amp; Risco";
+            }
             const tf = cfgStrategyTimeframe ? cfgStrategyTimeframe.value : currentTimeframe;
             await applyRecommendedStrategyParams(st, tf);
-            showToast(`Estratégia alterada! Parâmetros recomendados para ${tf} carregados — clique em "Salvar Parâmetros" para aplicar.`, "INFO");
+            showToast(`Estratégia selecionada! Clique em "Abrir Parâmetros & Risco" se desejar ajustar os parâmetros (${tf}).`, "INFO");
         });
     }
 
@@ -1211,18 +1272,32 @@ document.addEventListener("DOMContentLoaded", () => {
         btnToggleStrategyMenu.addEventListener("click", () => {
             const isHidden = strategyParamsMenu.style.display === "none";
             strategyParamsMenu.style.display = isHidden ? "block" : "none";
+            btnToggleStrategyMenu.innerHTML = isHidden ? "🔼 Recolher Parâmetros &amp; Risco" : "⚙️ Abrir Parâmetros &amp; Risco";
         });
     }
 
     if (btnOptimizeStrategyTf) {
         btnOptimizeStrategyTf.addEventListener("click", async () => {
             const st = strategyTypeSelect ? strategyTypeSelect.value : "rsi_bb_reversion";
-            const tf = cfgStrategyTimeframe ? cfgStrategyTimeframe.value : "5m";
-            if (strategyParamsMenu) strategyParamsMenu.style.display = "block";
+            const tf = cfgStrategyTimeframe ? cfgStrategyTimeframe.value : "1h";
             await applyRecommendedStrategyParams(st, tf);
-            showToast(`Parâmetros otimizados para ${tf} carregados! Clique em "Salvar Parâmetros" para confirmar.`, "SUCCESS");
+            showToast(`Parâmetros otimizados para ${tf} carregados! Abra o menu e salve para confirmar.`, "SUCCESS");
         });
     }
+
+    // Modal: Guia das Estratégias e Parâmetros
+    const modalStrategyGuide = document.getElementById("modal-strategy-guide");
+    const btnOpenStrategyGuide = document.getElementById("btn-open-strategy-guide");
+    const btnCloseModalGuide = document.getElementById("btn-close-modal-guide");
+    const btnCloseGuideOk = document.getElementById("btn-close-guide-ok");
+    if (btnOpenStrategyGuide && modalStrategyGuide) {
+        btnOpenStrategyGuide.addEventListener("click", () => modalStrategyGuide.classList.add("open"));
+    }
+    [btnCloseModalGuide, btnCloseGuideOk].forEach(btn => {
+        if (btn && modalStrategyGuide) {
+            btn.addEventListener("click", () => modalStrategyGuide.classList.remove("open"));
+        }
+    });
 
     // Modal: Definir Patrimônio Inicial
     const cardPortfolioEquity = document.getElementById("card-portfolio-equity");
@@ -1310,7 +1385,7 @@ document.addEventListener("DOMContentLoaded", () => {
             drop_multiplier: parseFloat(dropMultInput.value),
             drop_threshold_pct: parseFloat(dropThreshInput.value) / 100.0,
             can_buy: cfgCanBuy ? cfgCanBuy.checked : true,
-            timeframe: cfgStrategyTimeframe ? cfgStrategyTimeframe.value : "5m"
+            timeframe: cfgStrategyTimeframe ? cfgStrategyTimeframe.value : "1h"
         };
 
         try {
@@ -1345,7 +1420,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 const res = await resp.json();
                 if (res.success && res.config) {
                     await loadConfig(currentSymbol);
-                    currentTimeframe = res.config.timeframe || "5m";
+                    currentTimeframe = res.config.timeframe || "1h";
                     timeframeBtns.forEach(b => {
                         b.classList.toggle("active", b.getAttribute("data-tf") === currentTimeframe);
                     });

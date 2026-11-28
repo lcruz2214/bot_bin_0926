@@ -12,7 +12,7 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "description": "Compra em sobrevenda estatística (RSI baixo e/ou toque na Banda Inferior de Bollinger) com Trailing Buy no repique.",
         "recommended_rsi_oversold": 30.0,
         "recommended_trigger": "or",
-        "supports_timeframes": ["5m", "15m", "30m", "1h", "2h", "4h", "1d"],
+        "supports_timeframes": ["1h", "2h", "4h", "1d"],
     },
     "ema_trend_pullback": {
         "id": "ema_trend_pullback",
@@ -21,7 +21,7 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "description": "Opera apenas a favor da tendência macro (EMA 20 > EMA 50 > EMA 200) com força direcional (ADX) e entrada no pullback até a EMA 20 + RSI.",
         "recommended_rsi_oversold": 45.0,
         "recommended_adx_min": 20.0,
-        "supports_timeframes": ["5m", "15m", "30m", "1h", "2h", "4h", "1d"],
+        "supports_timeframes": ["1h", "2h", "4h", "1d"],
     },
     "macd_ema_momentum": {
         "id": "macd_ema_momentum",
@@ -29,7 +29,7 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "badge": "Alta Assertividade",
         "description": "Combina preço acima da EMA 50, cruzamento positivo do MACD com histograma crescente e confirmação de volume acima da média.",
         "recommended_volume_factor": 1.1,
-        "supports_timeframes": ["5m", "15m", "30m", "1h", "2h", "4h", "1d"],
+        "supports_timeframes": ["1h", "2h", "4h", "1d"],
     },
     "bb_squeeze_breakout": {
         "id": "bb_squeeze_breakout",
@@ -37,7 +37,7 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "badge": "Alta Assertividade",
         "description": "Detecta compressão nas Bandas de Bollinger (Squeeze) seguida de rompimento comprador acima da média central com volume institucional.",
         "recommended_volume_factor": 1.15,
-        "supports_timeframes": ["5m", "15m", "30m", "1h", "2h", "4h", "1d"],
+        "supports_timeframes": ["1h", "2h", "4h", "1d"],
     },
     "triple_confluence_pro": {
         "id": "triple_confluence_pro",
@@ -45,25 +45,22 @@ STRATEGY_CATALOG: Dict[str, Dict[str, Any]] = {
         "badge": "Máxima Assertividade",
         "description": "Exige 3 camadas simultâneas: filtro macro na EMA 200, virada confirmada no fundo (Stoch RSI K > D + RSI) e preço descontado abaixo da BB Média.",
         "recommended_rsi_oversold": 38.0,
-        "supports_timeframes": ["5m", "15m", "30m", "1h", "2h", "4h", "1d"],
+        "supports_timeframes": ["1h", "2h", "4h", "1d"],
     },
 }
 
 TIMEFRAME_RISK_PROFILES: Dict[str, Dict[str, float]] = {
-    "5m":  {"trailing_buy_delta": 0.004, "buy_hysteresis": 0.002, "trailing_stop_delta": 0.008, "sell_hysteresis": 0.002, "drop_threshold_pct": 0.012},
-    "15m": {"trailing_buy_delta": 0.005, "buy_hysteresis": 0.002, "trailing_stop_delta": 0.012, "sell_hysteresis": 0.003, "drop_threshold_pct": 0.015},
-    "30m": {"trailing_buy_delta": 0.006, "buy_hysteresis": 0.003, "trailing_stop_delta": 0.015, "sell_hysteresis": 0.003, "drop_threshold_pct": 0.020},
-    "1h":  {"trailing_buy_delta": 0.008, "buy_hysteresis": 0.003, "trailing_stop_delta": 0.020, "sell_hysteresis": 0.004, "drop_threshold_pct": 0.025},
-    "2h":  {"trailing_buy_delta": 0.010, "buy_hysteresis": 0.004, "trailing_stop_delta": 0.025, "sell_hysteresis": 0.005, "drop_threshold_pct": 0.030},
-    "4h":  {"trailing_buy_delta": 0.012, "buy_hysteresis": 0.005, "trailing_stop_delta": 0.035, "sell_hysteresis": 0.006, "drop_threshold_pct": 0.040},
-    "1d":  {"trailing_buy_delta": 0.018, "buy_hysteresis": 0.007, "trailing_stop_delta": 0.055, "sell_hysteresis": 0.010, "drop_threshold_pct": 0.060},
+    "1h": {"trailing_buy_delta": 0.008, "buy_hysteresis": 0.003, "trailing_stop_delta": 0.020, "sell_hysteresis": 0.004, "drop_threshold_pct": 0.025},
+    "2h": {"trailing_buy_delta": 0.010, "buy_hysteresis": 0.004, "trailing_stop_delta": 0.025, "sell_hysteresis": 0.005, "drop_threshold_pct": 0.030},
+    "4h": {"trailing_buy_delta": 0.012, "buy_hysteresis": 0.005, "trailing_stop_delta": 0.035, "sell_hysteresis": 0.006, "drop_threshold_pct": 0.040},
+    "1d": {"trailing_buy_delta": 0.018, "buy_hysteresis": 0.007, "trailing_stop_delta": 0.055, "sell_hysteresis": 0.010, "drop_threshold_pct": 0.060},
 }
 
 
 def get_recommended_params_for_strategy(strategy_type: str, timeframe: str) -> Dict[str, Any]:
     """Retorna parâmetros recomendados adaptados à estratégia e ao timeframe escolhido."""
-    tf = (timeframe or "5m").lower().strip()
-    tf_profile = TIMEFRAME_RISK_PROFILES.get(tf, TIMEFRAME_RISK_PROFILES["5m"])
+    tf = (timeframe or "1h").lower().strip()
+    tf_profile = TIMEFRAME_RISK_PROFILES.get(tf, TIMEFRAME_RISK_PROFILES["1h"])
     strat = STRATEGY_CATALOG.get(strategy_type, STRATEGY_CATALOG["rsi_bb_reversion"])
 
     params: Dict[str, Any] = {
@@ -151,7 +148,7 @@ class StrategyEngine:
         elif strategy_type == "bb_squeeze_breakout":
             if bb_middle is None or bb_width_pct is None or rsi is None:
                 return False
-            tf = (config.get("timeframe") or "5m").lower()
+            tf = (config.get("timeframe") or "1h").lower()
             max_width = 7.0 if tf in ("4h", "1d") else 5.0
             squeeze_ok = bb_width_pct <= max_width
             breakout_ok = price > bb_middle and (50.0 <= rsi <= rsi_overbought)
